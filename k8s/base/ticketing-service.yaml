@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticketing-service
+  labels: { app: ticketing-service, part-of: transit }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector: { matchLabels: { app: ticketing-service } }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        app: ticketing-service
+        part-of: transit
+        azure.workload.identity/use: "true"   # injects the federated token + AZURE_CLIENT_ID
+    spec:
+      serviceAccountName: ticketing-service
+      terminationGracePeriodSeconds: 45       # finish in-flight messages, commit stored offsets, leave group
+      nodeSelector: { workload: transit }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: ticketing-service } }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: transit-events            # rewritten by kustomize images (ACR + git sha)
+          envFrom: [{ configMapRef: { name: transit-config } }]
+          env:
+            - { name: SERVICE_NAME, value: ticketing-service }
+            - { name: CONTAINER_APP_REPLICA_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+          ports:
+            - { name: http, containerPort: 8000 }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, initialDelaySeconds: 30, periodSeconds: 20, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 384Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

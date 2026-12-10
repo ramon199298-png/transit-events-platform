@@ -1,0 +1,62 @@
+# Runbook automation: inspect (dry run) or replay a service's dead-letter topic.
+# Replays go to <service>.retry, so only that service reprocesses (see docs/runbook-dlq.md).
+name: dlq-replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, production]
+      service:
+        type: choice
+        options: [notification-service, trip-service, ticketing-service]
+      dry_run:
+        type: boolean
+        default: true
+        description: Only report what is in the DLQ grouped by error type
+      filter_error_type:
+        type: string
+        default: ""
+        description: Replay only this x-error-type (e.g. TransientError). Empty = all
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/use-kubelogin@v1
+        with: { kubelogin-version: v0.1.4 }
+      - uses: azure/aks-set-context@v4
+        with:
+          resource-group: ${{ vars.RESOURCE_GROUP }}
+          cluster-name: ${{ vars.AKS_NAME }}
+          admin: "false"
+          use-kubelogin: "true"
+      - name: Launch replayer Job with the image currently deployed
+        id: job
+        env:
+          DLQ_SERVICE: ${{ inputs.service }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FILTER_ERROR_TYPE: ${{ inputs.filter_error_type }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          export IMAGE=$(kubectl -n transit get deploy trip-service -o jsonpath='{.spec.template.spec.containers[0].image}')
+          export CONFIG_MAP=$(kubectl -n transit get deploy trip-service -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}')
+          envsubst < k8s/jobs/dlq-replayer-job.yaml | kubectl apply -f -
+          echo "name=dlq-replayer-${DLQ_SERVICE}-${RUN_ID}" >> "$GITHUB_OUTPUT"
+      - name: Wait and print report
+        run: |
+          kubectl -n transit wait --for=condition=complete --timeout=15m job/${{ steps.job.outputs.name }} || true
+          kubectl -n transit logs job/${{ steps.job.outputs.name }} | tail -n 50 | tee report.log
+          tail -n1 report.log | jq . >> "$GITHUB_STEP_SUMMARY" || true

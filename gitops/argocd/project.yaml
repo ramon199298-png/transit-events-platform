@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: transit
+  namespace: argocd
+spec:
+  description: Event-driven transit microservices (Event Hubs / Kafka)
+  sourceRepos: ["https://github.com/<org>/transit-events-platform.git"]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: transit }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+  namespaceResourceWhitelist:
+    - { group: "*", kind: "*" }
+  roles:
+    - name: release-managers
+      description: Only release managers can manually sync prod
+      policies: ["p, proj:transit:release-managers, applications, sync, transit/*, allow"]

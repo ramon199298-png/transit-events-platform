@@ -1,0 +1,137 @@
+# Build once, promote the same image digest: dev -> (approval) -> production. GitOps deploy:
+# the pipeline never runs kubectl apply for workloads; it commits the new image tag to
+# k8s/overlays/<env> and ArgoCD syncs the cluster. The pipeline then verifies the rollout.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "Dockerfile", "pyproject.toml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: write
+
+concurrency:
+  group: release # one release at a time: GitOps commits must not race
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: dev
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      acr_login_server: ${{ steps.meta.outputs.login_server }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: meta
+        run: |
+          server=$(az acr show -n "${{ vars.ACR_NAME }}" --query loginServer -o tsv)
+          echo "login_server=$server" >> "$GITHUB_OUTPUT"
+          echo "image=$server/transit-events:${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - run: az acr login -n "${{ vars.ACR_NAME }}"
+      - run: |
+          docker build --label org.opencontainers.image.revision=$GITHUB_SHA -t "${{ steps.meta.outputs.image }}" .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - run: docker push "${{ steps.meta.outputs.image }}"
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: imranismail/setup-kustomize@v2
+      - name: GitOps - bump dev image
+        run: |
+          cd k8s/overlays/dev && kustomize edit set image "transit-events=${{ needs.build.outputs.image }}" && cd -
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy(dev): transit-events ${GITHUB_SHA::12}" && git pull --rebase && git push
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/use-kubelogin@v1
+        with: { kubelogin-version: v0.1.4 }
+      - uses: azure/aks-set-context@v4
+        with:
+          resource-group: ${{ vars.RESOURCE_GROUP }}
+          cluster-name: ${{ vars.AKS_NAME }}
+          admin: "false"
+          use-kubelogin: "true"
+      - name: Wait for ArgoCD to roll out the new image
+        run: |
+          for i in $(seq 1 60); do
+            current=$(kubectl -n transit get deploy trip-service -o jsonpath='{.spec.template.spec.containers[0].image}')
+            [ "$current" = "${{ needs.build.outputs.image }}" ] && break
+            echo "waiting for ArgoCD sync ($current)"; sleep 10
+          done
+          [ "$current" = "${{ needs.build.outputs.image }}" ] || { echo "::error::ArgoCD did not sync"; exit 1; }
+      - run: scripts/smoke-test.sh
+
+  promote-prod:
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    environment: production # required reviewers + wait timer configured on the environment
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Promote the tested image (no rebuild) into the prod registry
+        id: promote
+        run: |
+          tag="${GITHUB_SHA::12}"
+          az acr import -n "${{ vars.ACR_NAME }}" \
+            --source "${{ needs.build.outputs.acr_login_server }}/transit-events:$tag" \
+            --image "transit-events:$tag" --force
+          server=$(az acr show -n "${{ vars.ACR_NAME }}" --query loginServer -o tsv)
+          echo "image=$server/transit-events:$tag" >> "$GITHUB_OUTPUT"
+      - uses: imranismail/setup-kustomize@v2
+      - name: GitOps - bump prod image
+        run: |
+          git pull --rebase
+          cd k8s/overlays/prod && kustomize edit set image "transit-events=${{ steps.promote.outputs.image }}" && cd -
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy(prod): transit-events ${GITHUB_SHA::12}" && git push
+      - uses: azure/use-kubelogin@v1
+        with: { kubelogin-version: v0.1.4 }
+      - uses: azure/aks-set-context@v4
+        with:
+          resource-group: ${{ vars.RESOURCE_GROUP }}
+          cluster-name: ${{ vars.AKS_NAME }}
+          admin: "false"
+          use-kubelogin: "true"
+      - name: Verify rollout + smoke test
+        run: |
+          for i in $(seq 1 60); do
+            current=$(kubectl -n transit get deploy trip-service -o jsonpath='{.spec.template.spec.containers[0].image}')
+            [ "$current" = "${{ steps.promote.outputs.image }}" ] && break; sleep 10
+          done
+          [ "$current" = "${{ steps.promote.outputs.image }}" ] || { echo "::error::ArgoCD did not sync prod"; exit 1; }
+          scripts/smoke-test.sh
+      - name: Rollback hint on failure
+        if: failure()
+        run: echo "::error::Rollback = git revert the 'deploy(prod)' commit; ArgoCD re-syncs the previous image."

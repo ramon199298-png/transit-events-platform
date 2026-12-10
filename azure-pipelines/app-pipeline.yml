@@ -1,0 +1,106 @@
+# Azure Pipelines multi-stage app pipeline (Azure Repos): CI + SonarQube + Docker/ACR + GitOps promotion.
+# Equivalent of .github/workflows/release.yml. ArgoCD performs the actual deployment.
+trigger:
+  branches: { include: [main] }
+  paths: { include: [src/*, Dockerfile, pyproject.toml] }
+pr:
+  paths: { include: [src/*, tests/*] }
+
+pool: { vmImage: ubuntu-latest }
+
+variables:
+  imageRepo: transit-events
+  tag: $(Build.SourceVersion)
+
+stages:
+  - stage: ci
+    jobs:
+      - job: test
+        steps:
+          - task: UsePythonVersion@0
+            inputs: { versionSpec: "3.12" }
+          - script: |
+              pip install -e ".[dev]" pytest-cov
+              ruff check src tests
+              pytest --cov=transit --cov-report=xml --junitxml=test-results.xml
+            displayName: lint + unit tests
+          - task: PublishTestResults@2
+            inputs: { testResultsFiles: test-results.xml }
+          - task: SonarQubePrepare@7
+            inputs:
+              SonarQube: sonarqube-service-connection
+              scannerMode: CLI
+              configMode: file # sonar-project.properties
+          - task: SonarQubeAnalyze@7
+          - task: SonarQubePublish@7
+            inputs: { pollingTimeoutSec: "300" } # fails the stage if the quality gate fails
+
+      - job: kafka_integration
+        services:
+          kafka: kafka
+        steps:
+          - script: |
+              pip install -e ".[dev]"
+              KAFKA_ID=$(docker ps -qf ancestor=apache/kafka:3.8.0)
+              docker cp local/create-topics.sh "$KAFKA_ID":/tmp/create-topics.sh
+              docker exec "$KAFKA_ID" bash /tmp/create-topics.sh localhost:9092
+              KAFKA_MODE=local KAFKA_BOOTSTRAP_SERVERS=localhost:9092 pytest -m integration tests/integration
+            displayName: integration tests against Kafka
+
+  - stage: build
+    dependsOn: ci
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: image
+        steps:
+          - task: Docker@2
+            displayName: build + push to dev ACR
+            inputs:
+              containerRegistry: acr-transit-dev
+              repository: $(imageRepo)
+              command: buildAndPush
+              Dockerfile: Dockerfile
+              tags: $(tag)
+
+  - stage: deploy_dev
+    dependsOn: build
+    jobs:
+      - deployment: gitops_dev
+        environment: transit-dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - template: templates/gitops-bump.yml
+                  parameters: { env: dev, image: "acrtransitdevxxxx.azurecr.io/$(imageRepo):$(tag)" }
+
+  - stage: deploy_prod
+    dependsOn: deploy_dev
+    jobs:
+      - deployment: gitops_prod
+        environment: transit-prod # manual approval gate
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - task: AzureCLI@2
+                  displayName: promote image digest dev ACR -> prod ACR
+                  inputs:
+                    azureSubscription: sc-transit-prod
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az acr import -n acrtransitprodxxxx --force \
+                        --source acrtransitdevxxxx.azurecr.io/$(imageRepo):$(tag) --image $(imageRepo):$(tag)
+                - template: templates/gitops-bump.yml
+                  parameters: { env: prod, image: "acrtransitprodxxxx.azurecr.io/$(imageRepo):$(tag)" }
+
+resources:
+  containers:
+    - container: kafka
+      image: apache/kafka:3.8.0
+      ports: ["9092:9092"]

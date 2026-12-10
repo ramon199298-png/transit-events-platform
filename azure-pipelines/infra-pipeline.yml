@@ -1,0 +1,41 @@
+# Azure Pipelines (Azure Repos) multi-stage IaC pipeline — equivalent of .github/workflows/infra.yml
+trigger:
+  branches: { include: [main] }
+  paths: { include: [infra/terraform/*] }
+pr:
+  paths: { include: [infra/terraform/*] }
+
+pool: { vmImage: ubuntu-latest }
+
+stages:
+  - stage: validate
+    jobs:
+      - job: static_checks
+        steps:
+          - task: TerraformInstaller@1
+            inputs: { terraformVersion: 1.9.8 }
+          - script: |
+              terraform fmt -check -recursive infra/terraform
+              terraform -chdir=infra/terraform/stack init -backend=false
+              terraform -chdir=infra/terraform/stack validate
+            displayName: fmt + validate
+          - script: |
+              pip install checkov
+              checkov -d infra/terraform --framework terraform --soft-fail -o junitxml > checkov.xml
+            displayName: checkov
+          - task: PublishTestResults@2
+            inputs: { testResultsFormat: JUnit, testResultsFiles: checkov.xml }
+
+  - template: templates/terraform-stage.yml
+    parameters:
+      env: dev
+      serviceConnection: sc-transit-dev
+      adoEnvironment: transit-dev
+      dependsOn: [validate]
+
+  - template: templates/terraform-stage.yml
+    parameters:
+      env: prod
+      serviceConnection: sc-transit-prod
+      adoEnvironment: transit-prod # Approvals and checks: release managers + business hours
+      dependsOn: [terraform_dev]

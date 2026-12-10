@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trip-service
+  labels: { app: trip-service, part-of: transit }
+spec:
+  replicas: 1   # KEDA owns replicas for consumers (see keda.yaml)
+  revisionHistoryLimit: 5
+  selector: { matchLabels: { app: trip-service } }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        app: trip-service
+        part-of: transit
+        azure.workload.identity/use: "true"   # injects the federated token + AZURE_CLIENT_ID
+    spec:
+      serviceAccountName: trip-service
+      terminationGracePeriodSeconds: 45       # finish in-flight messages, commit stored offsets, leave group
+      nodeSelector: { workload: transit }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: trip-service } }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: transit-events            # rewritten by kustomize images (ACR + git sha)
+          envFrom: [{ configMapRef: { name: transit-config } }]
+          env:
+            - { name: SERVICE_NAME, value: trip-service }
+            - { name: CONTAINER_APP_REPLICA_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+          ports:
+            - { name: health, containerPort: 8080 }
+          readinessProbe: { httpGet: { path: /, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /, port: health }, initialDelaySeconds: 30, periodSeconds: 20, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 384Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

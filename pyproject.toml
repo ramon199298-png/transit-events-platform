@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "transit-events"
+version = "0.1.0"
+description = "Event-driven transit platform (ticketing, trips, bus location) on Azure Event Hubs / Apache Kafka"
+requires-python = ">=3.11"
+dependencies = [
+  "confluent-kafka>=2.5,<3",
+  "azure-identity>=1.17",
+  "pydantic>=2.7,<3",
+  "fastapi>=0.111",
+  "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+otel = ["azure-monitor-opentelemetry>=1.6"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
+
+[project.scripts]
+transit-run = "transit.run:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["integration: needs a running Kafka broker (docker compose)"]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 125
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S311", "S104"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]

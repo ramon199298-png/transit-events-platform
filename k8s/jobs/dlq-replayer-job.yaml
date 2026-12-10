@@ -1,0 +1,28 @@
+# Operational, on-demand Job (not part of the GitOps desired state). Launched by
+# .github/workflows/dlq-replay.yml with envsubst:  DLQ_SERVICE, DRY_RUN, FILTER_ERROR_TYPE, IMAGE, RUN_ID
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dlq-replayer-${DLQ_SERVICE}-${RUN_ID}
+  namespace: transit
+  labels: { app: dlq-replayer }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app: dlq-replayer, azure.workload.identity/use: "true" }
+    spec:
+      serviceAccountName: dlq-replayer
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: replayer
+          image: ${IMAGE}
+          envFrom: [{ configMapRef: { name: ${CONFIG_MAP} } }]
+          env:
+            - { name: SERVICE_NAME, value: dlq-replayer }
+            - { name: DLQ_SERVICE, value: "${DLQ_SERVICE}" }
+            - { name: DRY_RUN, value: "${DRY_RUN}" }
+            - { name: FILTER_ERROR_TYPE, value: "${FILTER_ERROR_TYPE}" }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

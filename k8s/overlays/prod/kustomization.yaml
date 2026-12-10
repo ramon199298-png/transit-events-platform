@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: transit
+resources:
+  - ../../base
+components:
+  - ../../components/platform-values
+configMapGenerator:
+  - name: platform-values
+    envs: [platform.env]
+    options: { disableNameSuffixHash: true }
+  - name: transit-config
+    envs: [platform.env]
+    literals:
+      - ENVIRONMENT=prod
+      - KAFKA_MODE=eventhubs-oauth
+      - KAFKA_COMPRESSION=gzip          # Premium tier supports gzip
+      - RETRY_DELAYS_SECONDS=10,60,300
+      - MAX_RETRY_ATTEMPTS=4
+      - LOG_LEVEL=INFO
+images:
+  - name: transit-events
+    newName: acrtransitprodxxxx.azurecr.io/transit-events
+    newTag: bootstrap # promoted by the release pipeline after the production approval gate
+patches:
+  # Prod partitions are larger (terraform envs/prod.tfvars): allow more consumers per group.
+  - target: { kind: ScaledObject, name: trip-service }
+    patch: |-
+      - { op: replace, path: /spec/minReplicaCount, value: 2 }
+      - { op: replace, path: /spec/maxReplicaCount, value: 32 }
+  - target: { kind: ScaledObject, name: notification-service }
+    patch: |-
+      - { op: replace, path: /spec/minReplicaCount, value: 2 }
+      - { op: replace, path: /spec/maxReplicaCount, value: 16 }
+  - target: { kind: HorizontalPodAutoscaler, name: ticketing-service }
+    patch: |-
+      - { op: replace, path: /spec/minReplicas, value: 3 }
+      - { op: replace, path: /spec/maxReplicas, value: 12 }

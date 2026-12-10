@@ -1,0 +1,72 @@
+# Reusable stage: plan -> (environment approval) -> apply the exact reviewed plan.
+parameters:
+  - name: env
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: adoEnvironment
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+
+stages:
+  - stage: terraform_${{ parameters.env }}
+    displayName: Terraform ${{ parameters.env }}
+    dependsOn: ${{ parameters.dependsOn }}
+    variables:
+      TF_DIR: $(Build.SourcesDirectory)/infra/terraform/stack
+    jobs:
+      - job: plan
+        steps:
+          - task: TerraformInstaller@1
+            inputs: { terraformVersion: 1.9.8 }
+          - task: AzureCLI@2
+            displayName: terraform plan
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }} # workload identity federation
+              addSpnToEnvironment: true
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                export ARM_CLIENT_ID=$servicePrincipalId ARM_TENANT_ID=$tenantId ARM_OIDC_TOKEN=$idToken ARM_USE_OIDC=true
+                export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                terraform -chdir=$(TF_DIR) init -backend-config=../envs/${{ parameters.env }}.backend.hcl
+                terraform -chdir=$(TF_DIR) plan -input=false -var-file=../envs/${{ parameters.env }}.tfvars -out=tfplan
+          - publish: $(TF_DIR)/tfplan
+            artifact: tfplan-${{ parameters.env }}
+
+      - deployment: apply
+        dependsOn: plan
+        condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+        environment: ${{ parameters.adoEnvironment }} # approvals & checks live on the ADO environment
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  persistCredentials: true
+                - download: current
+                  artifact: tfplan-${{ parameters.env }}
+                - task: TerraformInstaller@1
+                  inputs: { terraformVersion: 1.9.8 }
+                - task: AzureCLI@2
+                  displayName: terraform apply + render GitOps values
+                  inputs:
+                    azureSubscription: ${{ parameters.serviceConnection }}
+                    addSpnToEnvironment: true
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      export ARM_CLIENT_ID=$servicePrincipalId ARM_TENANT_ID=$tenantId ARM_OIDC_TOKEN=$idToken ARM_USE_OIDC=true
+                      export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                      cp $(Pipeline.Workspace)/tfplan-${{ parameters.env }}/tfplan $(TF_DIR)/tfplan
+                      terraform -chdir=$(TF_DIR) init -backend-config=../envs/${{ parameters.env }}.backend.hcl
+                      terraform -chdir=$(TF_DIR) apply -input=false tfplan
+                      curl -sL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz | tar xz -C /tmp
+                      PATH=/tmp:$PATH scripts/render-gitops-env.sh ${{ parameters.env }}
+                      git config user.email "pipeline@dev.azure.com"; git config user.name "Azure Pipelines"
+                      git add k8s/overlays/${{ parameters.env }}
+                      git diff --cached --quiet || { git commit -m "gitops(${{ parameters.env }}): platform values [skip ci]"; git push origin HEAD:main; }

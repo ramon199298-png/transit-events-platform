@@ -1,0 +1,13 @@
+.git
+.github
+infra
+k8s
+gitops
+docs
+tests
+local
+functions
+**/__pycache__
+**/*.pyc
+.venv
+*.zip

@@ -1,0 +1,59 @@
+# KEDA scales each consumer Deployment on Kafka consumer-group LAG (not CPU).
+# Rule of thumb: maxReplicaCount <= partitions of the topic; extra consumers in a group sit idle.
+# The kafka scaler reads lag over the Kafka endpoint with a *listen-only* SAS stored in Key Vault;
+# KEDA's operator fetches it with its own workload identity (id-keda-<env>, kube-system/keda-operator).
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: eventhubs-kafka-lag
+spec:
+  azureKeyVault:
+    vaultUri: "<set-by-overlay>"
+    podIdentity:
+      provider: azure-workload
+      identityId: "<set-by-overlay>"
+    secrets:
+      - { parameter: username, name: eventhubs-keda-username }   # "$ConnectionString"
+      - { parameter: password, name: eventhubs-keda-listen }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: trip-service
+spec:
+  scaleTargetRef: { name: trip-service }
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  cooldownPeriod: 300
+  triggers:
+    - type: kafka
+      authenticationRef: { name: eventhubs-kafka-lag }
+      metadata:
+        bootstrapServers: "<set-by-overlay>"
+        consumerGroup: trip-service
+        topic: bus.location.v1
+        lagThreshold: "500"
+        offsetResetPolicy: earliest
+        sasl: plaintext
+        tls: enable
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: notification-service
+spec:
+  scaleTargetRef: { name: notification-service }
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  cooldownPeriod: 300
+  triggers:
+    - type: kafka
+      authenticationRef: { name: eventhubs-kafka-lag }
+      metadata:
+        bootstrapServers: "<set-by-overlay>"
+        consumerGroup: notification-service
+        topic: ticketing.events.v1
+        lagThreshold: "200"
+        offsetResetPolicy: earliest
+        sasl: plaintext
+        tls: enable

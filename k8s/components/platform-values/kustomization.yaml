@@ -1,0 +1,19 @@
+# Wires Terraform outputs (overlays/<env>/platform.env, rendered by scripts/render-gitops-env.sh)
+# into ServiceAccount annotations, KEDA auth and scaler bootstrap servers.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+replacements:
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.TRIP_SERVICE_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: trip-service }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.TICKETING_SERVICE_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: ticketing-service }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.NOTIFICATION_SERVICE_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: notification-service }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.DLQ_REPLAYER_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: dlq-replayer }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.KEY_VAULT_URI }
+    targets: [{ select: { kind: TriggerAuthentication }, fieldPaths: [spec.azureKeyVault.vaultUri] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.KEDA_CLIENT_ID }
+    targets: [{ select: { kind: TriggerAuthentication }, fieldPaths: [spec.azureKeyVault.podIdentity.identityId] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.KAFKA_BOOTSTRAP }
+    targets: [{ select: { kind: ScaledObject }, fieldPaths: [spec.triggers.0.metadata.bootstrapServers] }]

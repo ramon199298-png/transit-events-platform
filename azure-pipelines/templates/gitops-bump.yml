@@ -1,0 +1,16 @@
+parameters:
+  - name: env
+    type: string
+  - name: image
+    type: string
+
+steps:
+  - script: |
+      set -euo pipefail
+      curl -sL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz | tar xz -C /tmp
+      git fetch origin main && git checkout -B main origin/main
+      (cd k8s/overlays/${{ parameters.env }} && /tmp/kustomize edit set image "transit-events=${{ parameters.image }}")
+      git config user.email "pipeline@dev.azure.com"; git config user.name "Azure Pipelines"
+      git commit -am "deploy(${{ parameters.env }}): ${{ parameters.image }} [skip ci]"
+      git push origin main
+    displayName: GitOps commit (${{ parameters.env }}) - ArgoCD syncs the cluster

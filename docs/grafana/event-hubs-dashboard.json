@@ -1,0 +1,36 @@
+{
+  "title": "Transit - Event Hubs (Kafka)",
+  "uid": "transit-eventhubs",
+  "schemaVersion": 39,
+  "templating": { "list": [
+    { "name": "sub", "type": "datasource", "query": "grafana-azure-monitor-datasource" },
+    { "name": "namespace", "type": "textbox", "query": "evhns-transit-prod-xxxx" }
+  ]},
+  "panels": [
+    { "title": "Incoming messages per topic", "type": "timeseries", "gridPos": {"x":0,"y":0,"w":12,"h":8},
+      "targets": [{ "queryType": "Azure Monitor", "azureMonitor": {
+        "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "IncomingMessages",
+        "aggregation": "Total", "dimensionFilters": [{ "dimension": "EntityName", "operator": "eq", "filters": ["*"] }],
+        "resources": [{ "resourceName": "$namespace" }] } }] },
+    { "title": "Outgoing messages per topic", "type": "timeseries", "gridPos": {"x":12,"y":0,"w":12,"h":8},
+      "targets": [{ "queryType": "Azure Monitor", "azureMonitor": {
+        "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "OutgoingMessages",
+        "aggregation": "Total", "dimensionFilters": [{ "dimension": "EntityName", "operator": "eq", "filters": ["*"] }],
+        "resources": [{ "resourceName": "$namespace" }] } }] },
+    { "title": "Dead-lettered events (should be 0)", "type": "stat", "gridPos": {"x":0,"y":8,"w":8,"h":6},
+      "targets": [{ "queryType": "Azure Monitor", "azureMonitor": {
+        "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "IncomingMessages", "aggregation": "Total",
+        "dimensionFilters": [{ "dimension": "EntityName", "operator": "eq",
+          "filters": ["trip-service.dlq", "ticketing-service.dlq", "notification-service.dlq"] }],
+        "resources": [{ "resourceName": "$namespace" }] } }] },
+    { "title": "Throttled requests", "type": "timeseries", "gridPos": {"x":8,"y":8,"w":8,"h":6},
+      "targets": [{ "queryType": "Azure Monitor", "azureMonitor": {
+        "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "ThrottledRequests", "aggregation": "Total",
+        "resources": [{ "resourceName": "$namespace" }] } }] },
+    { "title": "Server / user errors", "type": "timeseries", "gridPos": {"x":16,"y":8,"w":8,"h":6},
+      "targets": [
+        { "refId": "A", "queryType": "Azure Monitor", "azureMonitor": { "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "ServerErrors", "aggregation": "Total", "resources": [{ "resourceName": "$namespace" }] } },
+        { "refId": "B", "queryType": "Azure Monitor", "azureMonitor": { "metricNamespace": "Microsoft.EventHub/namespaces", "metricName": "UserErrors", "aggregation": "Total", "resources": [{ "resourceName": "$namespace" }] } }
+      ] }
+  ]
+}

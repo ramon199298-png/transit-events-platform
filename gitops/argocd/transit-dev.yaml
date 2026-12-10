@@ -1,0 +1,21 @@
+# One ArgoCD per cluster: apply this file to the dev AKS cluster's argocd namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: transit-dev
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: transit
+  source:
+    repoURL: https://github.com/<org>/transit-events-platform.git
+    targetRevision: main
+    path: k8s/overlays/dev
+  destination: { server: https://kubernetes.default.svc, namespace: transit }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }   # git is the only way to change the cluster
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    retry: { limit: 5, backoff: { duration: 10s, factor: 2, maxDuration: 3m } }
+  ignoreDifferences:
+    # replicas of KEDA/HPA-managed workloads are owned by the autoscalers, not git
+    - { group: apps, kind: Deployment, jsonPointers: [/spec/replicas] }

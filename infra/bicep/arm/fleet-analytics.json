@@ -1,0 +1,572 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "5674984140018048849"
+    }
+  },
+  "parameters": {
+    "namespaceName": {
+      "type": "string"
+    },
+    "fleetAnalyticsPrincipalId": {
+      "type": "string"
+    },
+    "tripServicePrincipalId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "topic-bus-location-latest",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namespaceName": {
+            "value": "[parameters('namespaceName')]"
+          },
+          "topicName": {
+            "value": "bus.location.latest.v1"
+          },
+          "partitionCount": {
+            "value": 8
+          },
+          "cleanupPolicy": {
+            "value": "Compact"
+          },
+          "senderPrincipalIds": {
+            "value": [
+              "[parameters('tripServicePrincipalId')]"
+            ]
+          },
+          "receiverPrincipalIds": {
+            "value": [
+              "[parameters('fleetAnalyticsPrincipalId')]"
+            ]
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "13066431421649381033"
+            }
+          },
+          "parameters": {
+            "namespaceName": {
+              "type": "string",
+              "metadata": {
+                "description": "Existing Event Hubs namespace (created by the platform Terraform stack)."
+              }
+            },
+            "topicName": {
+              "type": "string",
+              "metadata": {
+                "description": "Kafka topic / event hub name, e.g. \"fleet.maintenance.v1\". Use <domain>.<entity>.v<major>."
+              }
+            },
+            "partitionCount": {
+              "type": "int",
+              "defaultValue": 4,
+              "minValue": 1,
+              "maxValue": 32
+            },
+            "cleanupPolicy": {
+              "type": "string",
+              "defaultValue": "Delete",
+              "allowedValues": [
+                "Delete",
+                "Compact"
+              ],
+              "metadata": {
+                "description": "Compact = Kafka log compaction (keep latest value per key), e.g. \"last known bus position\"."
+              }
+            },
+            "retentionHours": {
+              "type": "int",
+              "defaultValue": 72,
+              "minValue": 1,
+              "maxValue": 168
+            },
+            "amqpConsumerGroups": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "AMQP consumer groups (Functions, Stream Analytics). Kafka groups are auto-created by clients."
+              }
+            },
+            "consumerService": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Create <consumerService>.retry and <consumerService>.dlq for a consuming service."
+              }
+            },
+            "senderPrincipalIds": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "Principals (managed identity object ids) allowed to publish to the topic."
+              }
+            },
+            "receiverPrincipalIds": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "Principals allowed to consume the topic (and their retry topic, if any)."
+              }
+            }
+          },
+          "variables": {
+            "senderRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2b629674-e913-4c01-ae53-ef4638d8f975')]",
+            "receiverRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a638d3c7-ab3a-418d-83e6-5f17a39d4fde')]",
+            "hasConsumerTopics": "[not(empty(parameters('consumerService')))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), parameters('topicName'))]",
+              "properties": {
+                "partitionCount": "[parameters('partitionCount')]",
+                "retentionDescription": "[if(equals(parameters('cleanupPolicy'), 'Compact'), createObject('cleanupPolicy', 'Compact', 'tombstoneRetentionTimeInHours', 24), createObject('cleanupPolicy', 'Delete', 'retentionTimeInHours', parameters('retentionHours')))]"
+              }
+            },
+            {
+              "copy": {
+                "name": "cgs",
+                "count": "[length(parameters('amqpConsumerGroups'))]"
+              },
+              "type": "Microsoft.EventHub/namespaces/eventhubs/consumergroups",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}/{2}', parameters('namespaceName'), parameters('topicName'), parameters('amqpConsumerGroups')[copyIndex()])]",
+              "properties": {
+                "userMetadata": "self-service via Bicep"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "condition": "[variables('hasConsumerTopics')]",
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "properties": {
+                "partitionCount": 2,
+                "retentionDescription": {
+                  "cleanupPolicy": "Delete",
+                  "retentionTimeInHours": 72
+                }
+              }
+            },
+            {
+              "condition": "[variables('hasConsumerTopics')]",
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]",
+              "properties": {
+                "partitionCount": 1,
+                "retentionDescription": {
+                  "cleanupPolicy": "Delete",
+                  "retentionTimeInHours": 168
+                }
+              }
+            },
+            {
+              "copy": {
+                "name": "senders",
+                "count": "[length(parameters('senderPrincipalIds'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName')), parameters('senderPrincipalIds')[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[parameters('senderPrincipalIds')[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "receivers",
+                "count": "[length(parameters('receiverPrincipalIds'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName')), parameters('receiverPrincipalIds')[copyIndex()], variables('receiverRole'))]",
+              "properties": {
+                "principalId": "[parameters('receiverPrincipalIds')[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('receiverRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "retrySend",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "retryReceive",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('receiverRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('receiverRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "dlqSend",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "topicId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+            },
+            "kafkaBootstrap": {
+              "type": "string",
+              "value": "[format('{0}.servicebus.windows.net:9093', parameters('namespaceName'))]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "topic-fleet-maintenance",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namespaceName": {
+            "value": "[parameters('namespaceName')]"
+          },
+          "topicName": {
+            "value": "fleet.maintenance.v1"
+          },
+          "partitionCount": {
+            "value": 4
+          },
+          "retentionHours": {
+            "value": 168
+          },
+          "consumerService": {
+            "value": "fleet-analytics"
+          },
+          "amqpConsumerGroups": {
+            "value": [
+              "stream-analytics"
+            ]
+          },
+          "receiverPrincipalIds": {
+            "value": [
+              "[parameters('fleetAnalyticsPrincipalId')]"
+            ]
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "13066431421649381033"
+            }
+          },
+          "parameters": {
+            "namespaceName": {
+              "type": "string",
+              "metadata": {
+                "description": "Existing Event Hubs namespace (created by the platform Terraform stack)."
+              }
+            },
+            "topicName": {
+              "type": "string",
+              "metadata": {
+                "description": "Kafka topic / event hub name, e.g. \"fleet.maintenance.v1\". Use <domain>.<entity>.v<major>."
+              }
+            },
+            "partitionCount": {
+              "type": "int",
+              "defaultValue": 4,
+              "minValue": 1,
+              "maxValue": 32
+            },
+            "cleanupPolicy": {
+              "type": "string",
+              "defaultValue": "Delete",
+              "allowedValues": [
+                "Delete",
+                "Compact"
+              ],
+              "metadata": {
+                "description": "Compact = Kafka log compaction (keep latest value per key), e.g. \"last known bus position\"."
+              }
+            },
+            "retentionHours": {
+              "type": "int",
+              "defaultValue": 72,
+              "minValue": 1,
+              "maxValue": 168
+            },
+            "amqpConsumerGroups": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "AMQP consumer groups (Functions, Stream Analytics). Kafka groups are auto-created by clients."
+              }
+            },
+            "consumerService": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Create <consumerService>.retry and <consumerService>.dlq for a consuming service."
+              }
+            },
+            "senderPrincipalIds": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "Principals (managed identity object ids) allowed to publish to the topic."
+              }
+            },
+            "receiverPrincipalIds": {
+              "type": "array",
+              "defaultValue": [],
+              "metadata": {
+                "description": "Principals allowed to consume the topic (and their retry topic, if any)."
+              }
+            }
+          },
+          "variables": {
+            "senderRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2b629674-e913-4c01-ae53-ef4638d8f975')]",
+            "receiverRole": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a638d3c7-ab3a-418d-83e6-5f17a39d4fde')]",
+            "hasConsumerTopics": "[not(empty(parameters('consumerService')))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), parameters('topicName'))]",
+              "properties": {
+                "partitionCount": "[parameters('partitionCount')]",
+                "retentionDescription": "[if(equals(parameters('cleanupPolicy'), 'Compact'), createObject('cleanupPolicy', 'Compact', 'tombstoneRetentionTimeInHours', 24), createObject('cleanupPolicy', 'Delete', 'retentionTimeInHours', parameters('retentionHours')))]"
+              }
+            },
+            {
+              "copy": {
+                "name": "cgs",
+                "count": "[length(parameters('amqpConsumerGroups'))]"
+              },
+              "type": "Microsoft.EventHub/namespaces/eventhubs/consumergroups",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}/{2}', parameters('namespaceName'), parameters('topicName'), parameters('amqpConsumerGroups')[copyIndex()])]",
+              "properties": {
+                "userMetadata": "self-service via Bicep"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "condition": "[variables('hasConsumerTopics')]",
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "properties": {
+                "partitionCount": 2,
+                "retentionDescription": {
+                  "cleanupPolicy": "Delete",
+                  "retentionTimeInHours": 72
+                }
+              }
+            },
+            {
+              "condition": "[variables('hasConsumerTopics')]",
+              "type": "Microsoft.EventHub/namespaces/eventhubs",
+              "apiVersion": "2024-01-01",
+              "name": "[format('{0}/{1}', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]",
+              "properties": {
+                "partitionCount": 1,
+                "retentionDescription": {
+                  "cleanupPolicy": "Delete",
+                  "retentionTimeInHours": 168
+                }
+              }
+            },
+            {
+              "copy": {
+                "name": "senders",
+                "count": "[length(parameters('senderPrincipalIds'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName')), parameters('senderPrincipalIds')[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[parameters('senderPrincipalIds')[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "receivers",
+                "count": "[length(parameters('receiverPrincipalIds'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName')), parameters('receiverPrincipalIds')[copyIndex()], variables('receiverRole'))]",
+              "properties": {
+                "principalId": "[parameters('receiverPrincipalIds')[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('receiverRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "retrySend",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "retryReceive",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('receiverRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('receiverRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.retry', parameters('consumerService')))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "dlqSend",
+                "count": "[length(if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray()))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]",
+              "name": "[guid(resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService'))), if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()], variables('senderRole'))]",
+              "properties": {
+                "principalId": "[if(variables('hasConsumerTopics'), parameters('receiverPrincipalIds'), createArray())[copyIndex()]]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('senderRole')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), format('{0}.dlq', parameters('consumerService')))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "topicId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.EventHub/namespaces/eventhubs', parameters('namespaceName'), parameters('topicName'))]"
+            },
+            "kafkaBootstrap": {
+              "type": "string",
+              "value": "[format('{0}.servicebus.windows.net:9093', parameters('namespaceName'))]"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "topics": {
+      "type": "array",
+      "value": [
+        "[reference(resourceId('Microsoft.Resources/deployments', 'topic-bus-location-latest'), '2025-04-01').outputs.topicId.value]",
+        "[reference(resourceId('Microsoft.Resources/deployments', 'topic-fleet-maintenance'), '2025-04-01').outputs.topicId.value]"
+      ]
+    }
+  }
+}

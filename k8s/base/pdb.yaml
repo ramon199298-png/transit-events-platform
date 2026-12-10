@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: trip-service }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: trip-service } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: notification-service }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: notification-service } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: ticketing-service }
+spec: { minAvailable: 1, selector: { matchLabels: { app: ticketing-service } } }

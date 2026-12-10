@@ -1,0 +1,130 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: lint + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history for SonarQube blame / new-code detection
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]" pytest-cov
+      - run: ruff check src tests functions
+      - run: ruff format --check src tests
+      - run: pytest --cov=transit --cov-report=xml --junitxml=test-results.xml
+      - uses: actions/upload-artifact@v4
+        with: { name: python-reports, path: "coverage.xml\ntest-results.xml" }
+
+  kafka-integration:
+    name: integration tests (real Kafka broker)
+    runs-on: ubuntu-latest
+    services:
+      kafka:
+        image: apache/kafka:3.8.0 # single-node KRaft, PLAINTEXT on localhost:9092 by default
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]"
+      - name: Create topics (same catalogue as Terraform)
+        run: |
+          for i in $(seq 1 30); do
+            docker exec ${{ job.services.kafka.id }} /opt/kafka/bin/kafka-broker-api-versions.sh \
+              --bootstrap-server localhost:9092 >/dev/null 2>&1 && break; sleep 2; done
+          docker cp local/create-topics.sh ${{ job.services.kafka.id }}:/tmp/create-topics.sh
+          docker exec ${{ job.services.kafka.id }} bash /tmp/create-topics.sh localhost:9092
+      - run: pytest -m integration tests/integration -v
+        env:
+          KAFKA_MODE: local
+          KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+
+  sonarqube:
+    name: SonarQube quality gate
+    needs: python
+    runs-on: ubuntu-latest
+    if: ${{ vars.SONAR_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: python-reports }
+      - uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+
+  terraform:
+    name: terraform fmt / validate / tflint / checkov
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: infra/terraform/stack }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8 }
+      - run: terraform fmt -check -recursive ..
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tflint --init && tflint --recursive --chdir=..
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          framework: terraform
+          soft_fail: true # report-only; promote to hard fail once the baseline is clean
+          output_format: cli
+
+  bicep:
+    name: bicep build (ARM) + lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          az bicep install
+          for f in infra/bicep/bootstrap/*.bicep infra/bicep/modules/*.bicep infra/bicep/teams/*.bicep; do
+            az bicep build --file "$f" --outdir /tmp/arm
+            az bicep lint --file "$f"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: arm-templates, path: /tmp/arm }
+
+  kubernetes:
+    name: kustomize build + kubeconform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: imranismail/setup-kustomize@v2
+      - run: |
+          for env in dev prod; do kustomize build k8s/overlays/$env > /tmp/$env.yaml; done
+          docker run --rm -v /tmp:/work ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /work/dev.yaml /work/prod.yaml
+
+  container:
+    name: docker build + trivy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t transit-events:ci .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: transit-events:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"

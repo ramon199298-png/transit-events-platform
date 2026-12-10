@@ -1,0 +1,124 @@
+# Terraform: plan on PR, apply dev on merge, apply prod after manual approval.
+# Auth: GitHub OIDC -> Entra ID federated credential (no client secrets stored anywhere).
+# Each GitHub environment (dev, production) holds vars AZURE_CLIENT_ID / AZURE_TENANT_ID /
+# AZURE_SUBSCRIPTION_ID; "production" has required reviewers + main-only deployment branch rule.
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**"]
+  push:
+    branches: [main]
+    paths: ["infra/terraform/**"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: false # never cancel a running apply
+
+env:
+  TF_IN_AUTOMATION: "true"
+  ARM_USE_OIDC: "true"
+  TF_DIR: infra/terraform/stack
+
+jobs:
+  plan:
+    name: plan (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [dev, prod]
+    environment: ${{ matrix.env == 'prod' && 'production-plan' || 'dev' }}
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8, terraform_wrapper: false }
+      - run: terraform -chdir=$TF_DIR init -backend-config=../envs/${{ matrix.env }}.backend.hcl
+      - id: plan
+        run: |
+          terraform -chdir=$TF_DIR plan -input=false -lock-timeout=5m \
+            -var-file=../envs/${{ matrix.env }}.tfvars -out=tfplan -detailed-exitcode || ec=$?
+          [ "${ec:-0}" = "1" ] && exit 1
+          terraform -chdir=$TF_DIR show -no-color tfplan > plan.txt
+          echo "changes=$([ "${ec:-0}" = "2" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Guard against destroying Event Hubs (partition changes on Standard recreate the hub)
+        run: |
+          terraform -chdir=$TF_DIR show -json tfplan \
+            | jq -e '[.resource_changes[] | select(.type=="azurerm_eventhub" and (.change.actions|index("delete")))] | length == 0' \
+            || { echo "::error::Plan deletes an event hub (data loss). Requires a migration plan."; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.env }}
+          path: ${{ env.TF_DIR }}/tfplan
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const plan = require('fs').readFileSync('plan.txt', 'utf8').slice(-60000);
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number,
+              body: `### Terraform plan — \`${{ matrix.env }}\`\n<details><summary>show</summary>\n\n\`\`\`hcl\n${plan}\n\`\`\`\n</details>` });
+
+  apply-dev:
+    if: github.event_name != 'pull_request'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8, terraform_wrapper: false }
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan-dev
+          path: ${{ env.TF_DIR }}
+      - run: terraform -chdir=$TF_DIR init -backend-config=../envs/dev.backend.hcl
+      - run: terraform -chdir=$TF_DIR apply -input=false tfplan # applies exactly what was reviewed
+      - uses: imranismail/setup-kustomize@v2
+      - name: Render GitOps values for ArgoCD and commit
+        run: |
+          scripts/render-gitops-env.sh dev
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add k8s/overlays/dev
+          git diff --cached --quiet || { git commit -m "gitops(dev): platform values from terraform ${GITHUB_SHA::7}"; git pull --rebase && git push; }
+
+  apply-prod:
+    needs: apply-dev
+    runs-on: ubuntu-latest
+    environment: production # <- required reviewers approve here
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.9.8, terraform_wrapper: false }
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan-prod
+          path: ${{ env.TF_DIR }}
+      - run: terraform -chdir=$TF_DIR init -backend-config=../envs/prod.backend.hcl
+      - run: terraform -chdir=$TF_DIR apply -input=false tfplan
+      - uses: imranismail/setup-kustomize@v2
+      - run: |
+          git pull --rebase
+          scripts/render-gitops-env.sh prod
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add k8s/overlays/prod
+          git diff --cached --quiet || { git commit -m "gitops(prod): platform values from terraform ${GITHUB_SHA::7}"; git push; }

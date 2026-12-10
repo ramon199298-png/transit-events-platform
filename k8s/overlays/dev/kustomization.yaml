@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: transit
+resources:
+  - ../../base
+  - bus-location-simulator.yaml
+  - simulator-serviceaccount.yaml
+components:
+  - ../../components/platform-values
+configMapGenerator:
+  - name: platform-values
+    envs: [platform.env]
+    options: { disableNameSuffixHash: true }
+  - name: transit-config
+    envs: [platform.env]
+    literals:
+      - ENVIRONMENT=dev
+      - KAFKA_MODE=eventhubs-oauth
+      - KAFKA_COMPRESSION=none          # Standard tier
+      - RETRY_DELAYS_SECONDS=5,30,120
+      - MAX_RETRY_ATTEMPTS=3
+      - LOG_LEVEL=DEBUG
+images:
+  - name: transit-events
+    newName: acrtransitdevxxxx.azurecr.io/transit-events
+    newTag: bootstrap # updated by CI (kustomize edit set image) on every merge to main
+replacements:
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.BUS_LOCATION_SIMULATOR_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: bus-location-simulator }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]

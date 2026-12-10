@@ -1,0 +1,55 @@
+# Self-service topics for product teams (Bicep). PR -> what-if comment; merge -> deploy dev, then prod.
+name: topics-bicep
+
+on:
+  pull_request:
+    paths: ["infra/bicep/teams/**", "infra/bicep/modules/**"]
+  push:
+    branches: [main]
+    paths: ["infra/bicep/teams/**", "infra/bicep/modules/**"]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  deploy:
+    strategy:
+      max-parallel: 1
+      matrix:
+        env: [dev, production]
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'pull_request' && 'dev' || matrix.env }}
+    env:
+      EVENTHUBS_NAMESPACE: ${{ vars.EVENTHUBS_NAMESPACE }}
+      FLEET_ANALYTICS_PRINCIPAL_ID: ${{ vars.FLEET_ANALYTICS_PRINCIPAL_ID }}
+      TRIP_SERVICE_PRINCIPAL_ID: ${{ vars.TRIP_SERVICE_PRINCIPAL_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if
+        if: github.event_name == 'pull_request' && matrix.env == 'dev'
+        run: |
+          az deployment group what-if -g "${{ vars.RESOURCE_GROUP }}" \
+            --template-file infra/bicep/teams/fleet-analytics.bicep \
+            --parameters infra/bicep/teams/fleet-analytics.dev.bicepparam --no-pretty-print > whatif.json
+          jq -r '.changes[] | "\(.changeType)\t\(.resourceId)"' whatif.json | tee whatif.txt
+      - name: Comment what-if
+        if: github.event_name == 'pull_request' && matrix.env == 'dev'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = require('fs').readFileSync('whatif.txt', 'utf8');
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number,
+              body: "### Bicep what-if (dev)\n```\n" + body + "\n```" });
+      - name: Deploy
+        if: github.event_name == 'push'
+        run: |
+          az deployment group create -g "${{ vars.RESOURCE_GROUP }}" -n "topics-${GITHUB_SHA::7}" \
+            --template-file infra/bicep/teams/fleet-analytics.bicep \
+            --parameters infra/bicep/teams/fleet-analytics.dev.bicepparam
