@@ -6,7 +6,7 @@ name: release
 on:
   push:
     branches: [main]
-    paths: ["src/**", "Dockerfile", "pyproject.toml"]
+    paths: ["src/**", "Dockerfile", "pyproject.toml", "scripts/smoke-test.sh", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
