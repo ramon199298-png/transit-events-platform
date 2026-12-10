@@ -1,3 +1,4 @@
+# Memory budget (whole stack incl. kafka-ui): ~2.5 GB of limits -> Docker Desktop with 4 GB RAM is enough.
 # Local Kafka (KRaft, no ZooKeeper) + every microservice. Same code as production; only
 # KAFKA_MODE changes (local -> eventhubs-oauth).
 #   docker compose -f local/docker-compose.yml up --build
@@ -8,6 +9,7 @@ x-service: &service
   build: { context: .., dockerfile: Dockerfile }
   image: transit-events:local
   restart: on-failure
+  mem_limit: 256m          # Python microservice: ~60-120 MB in practice
   depends_on:
     kafka-init: { condition: service_completed_successfully }
   environment: &env
@@ -21,7 +23,9 @@ services:
     image: apache/kafka:3.8.0
     hostname: kafka
     ports: ["9092:9092"]
+    mem_limit: 1g
     environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"   # single local broker; default heap is 1 GB
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:29092,PLAINTEXT_HOST://:9092,CONTROLLER://:9093
@@ -45,13 +49,17 @@ services:
     image: apache/kafka:3.8.0
     depends_on: { kafka: { condition: service_healthy } }
     volumes: ["./create-topics.sh:/create-topics.sh:ro"]
+    mem_limit: 512m
+    environment: { KAFKA_HEAP_OPTS: "-Xmx256m" }
     entrypoint: ["bash", "/create-topics.sh", "kafka:29092"]
 
   kafka-ui:
     image: provectuslabs/kafka-ui:v0.7.2
     ports: ["8081:8080"]
     depends_on: { kafka: { condition: service_healthy } }
+    mem_limit: 512m
     environment:
+      JAVA_OPTS: "-Xmx320m"
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     profiles: ["ui"]
