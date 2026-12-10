@@ -18,7 +18,7 @@ resource "azurerm_kubernetes_cluster" "this" {
     admin_group_object_ids = var.aks.admin_group_ids
   }
 
-  azure_policy_enabled = true
+  azure_policy_enabled = var.aks.azure_policy
 
   default_node_pool {
     name                         = "system"

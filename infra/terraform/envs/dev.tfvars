@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------------------------
 # dev = "lab" profile tuned for the Azure free account ($200 credit, 30 days).
-# Rough cost: ~US$4-6/day with everything running (1 AKS node + Event Hubs Standard 1 TU).
+# Rough cost: ~US$5-6/day with everything running (1 AKS D4s_v5 node + Event Hubs Standard 1 TU).
 # What is switched off vs prod: Capture, Private Endpoints, DLQ Function, Grafana, 2nd node pool,
 # auto-inflate. Turn any of them on to demo it, then off again.
 # ---------------------------------------------------------------------------------------------
@@ -23,13 +23,16 @@ partitions = {
 
 aks = {
   sku_tier         = "Free" # free control plane
-  system_vm_size   = "Standard_D2s_v5"
-  apps_vm_size     = "Standard_D2s_v5"
+  # 4 vCPU: AKS system add-ons (CNI, Calico, metrics-server, KEDA, monitoring, CSI) need ~2 vCPU
+  # of requests on their own; a 2 vCPU node failed with ControlPlaneAddOnsNotReady.
+  system_vm_size   = "Standard_D4s_v5"
+  apps_vm_size     = "Standard_D4s_v5"
   apps_min_nodes   = 1
   apps_max_nodes   = 1
   admin_group_ids  = []
   single_node_pool = true # one node runs system + app pods
   os_disk_size_gb  = 64
+  azure_policy     = false
 }
 
 acr_sku                   = "Standard" # 1 Standard registry is free for 12 months on the free account

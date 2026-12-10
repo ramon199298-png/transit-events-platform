@@ -77,6 +77,7 @@ variable "aks" {
     admin_group_ids    = list(string)
     single_node_pool   = optional(bool, false) # lab: one pool runs system + app pods
     os_disk_size_gb    = optional(number)
+    azure_policy       = optional(bool, true) # Gatekeeper pods: off in lab to save CPU
   })
 }
 
