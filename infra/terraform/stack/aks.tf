@@ -80,10 +80,14 @@ resource "azurerm_kubernetes_cluster_node_pool" "apps" {
   tags                  = local.tags
 }
 
-# kubectl access with Entra ID: the pipeline identity (rollout checks, smoke tests, DLQ jobs)
-# plus any user listed in cluster_admin_object_ids.
+# kubectl access with Entra ID: your user(s) + the pipeline identity (rollout checks, smoke tests, DLQ jobs).
+# A fixed set (not "whoever runs terraform") so laptop and CI runs don't flip-flop role assignments.
+locals {
+  platform_admins = toset(compact(concat(var.cluster_admin_object_ids, [var.pipeline_object_id])))
+}
+
 resource "azurerm_role_assignment" "aks_cluster_admin" {
-  for_each             = toset(concat([data.azurerm_client_config.current.object_id], var.cluster_admin_object_ids))
+  for_each             = local.platform_admins
   scope                = azurerm_kubernetes_cluster.this.id
   role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
   principal_id         = each.value

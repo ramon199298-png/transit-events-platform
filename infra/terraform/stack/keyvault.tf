@@ -18,11 +18,20 @@ resource "azurerm_key_vault" "this" {
   tags = local.tags
 }
 
-# The pipeline identity writes secrets; everyone else only reads what it needs.
+# Whoever runs Terraform must read/write the secrets it manages: your user (first admin id, or the
+# current caller if none) and the CI identity. Everyone else only reads what it needs.
 resource "azurerm_role_assignment" "kv_pipeline_officer" {
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = try(var.cluster_admin_object_ids[0], data.azurerm_client_config.current.object_id)
+}
+
+resource "azurerm_role_assignment" "kv_ci_officer" {
+  count                = var.pipeline_object_id == "" ? 0 : 1
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = var.pipeline_object_id
+  principal_type       = "ServicePrincipal"
 }
 
 resource "azurerm_private_endpoint" "kv" {
@@ -52,7 +61,7 @@ resource "azurerm_key_vault_secret" "keda_username" {
   name         = "eventhubs-keda-username"
   value        = "$ConnectionString"
   key_vault_id = azurerm_key_vault.this.id
-  depends_on   = [azurerm_role_assignment.kv_pipeline_officer]
+  depends_on   = [azurerm_role_assignment.kv_pipeline_officer, azurerm_role_assignment.kv_ci_officer]
 }
 
 resource "azurerm_key_vault_secret" "keda_password" {
@@ -61,5 +70,5 @@ resource "azurerm_key_vault_secret" "keda_password" {
   value        = azurerm_eventhub_namespace_authorization_rule.keda_listen[0].primary_connection_string
   key_vault_id = azurerm_key_vault.this.id
   content_type = "Event Hubs listen-only connection string (KEDA lag reader)"
-  depends_on   = [azurerm_role_assignment.kv_pipeline_officer]
+  depends_on   = [azurerm_role_assignment.kv_pipeline_officer, azurerm_role_assignment.kv_ci_officer]
 }

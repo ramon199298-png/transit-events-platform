@@ -100,6 +100,12 @@ variable "dlq_function_enabled" {
   default     = true
 }
 
+variable "pipeline_object_id" {
+  type        = string
+  description = "Object id of the GitHub Actions / Azure DevOps service principal (written by scripts/bootstrap-azure.sh)."
+  default     = ""
+}
+
 variable "cluster_admin_object_ids" {
   type        = list(string)
   description = "Entra ID object ids (users) that get AKS RBAC Cluster Admin, for kubectl from a laptop."

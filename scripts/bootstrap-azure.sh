@@ -85,6 +85,7 @@ say "Writing backend config and your user id into infra/terraform/envs/"
 perl -pi -e "s/^storage_account_name\s*=.*/storage_account_name = \"$STATE_SA\"/; s/^resource_group_name\s*=.*/resource_group_name  = \"$STATE_RG\"/" \
   infra/terraform/envs/dev.backend.hcl infra/terraform/envs/prod.backend.hcl
 perl -pi -e "s/^cluster_admin_object_ids\s*=.*/cluster_admin_object_ids = [\"$ME\"]/" infra/terraform/envs/dev.tfvars
+perl -pi -e "s/^pipeline_object_id\s*=\s*\"[^\"]*\"/pipeline_object_id       = \"$SP_OID\"/" infra/terraform/envs/dev.tfvars infra/terraform/envs/prod.tfvars
 perl -pi -e "s/^location\s*=\s*\"[^\"]*\"/location    = \"$LOCATION\"/" infra/terraform/envs/dev.tfvars
 
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then

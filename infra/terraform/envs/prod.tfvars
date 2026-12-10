@@ -27,3 +27,5 @@ aks = {
 acr_sku                 = "Premium"
 managed_grafana_enabled = true
 alert_email             = "platform-oncall@example.com"
+
+pipeline_object_id = "d5b55a8b-2cf5-4602-98ec-738c7e0b8d62" # GitHub Actions OIDC identity
