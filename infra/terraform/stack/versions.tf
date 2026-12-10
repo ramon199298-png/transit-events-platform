@@ -25,6 +25,11 @@ provider "azurerm" {
     key_vault {
       purge_soft_delete_on_destroy = false
     }
+    resource_group {
+      # Application Insights creates its own Smart Detection alert rule + action group outside
+      # Terraform; without this, `terraform destroy` stops at the resource group.
+      prevent_deletion_if_contains_resources = false
+    }
   }
   storage_use_azuread = true
 }
