@@ -5,7 +5,7 @@ metadata:
   namespace: argocd
 spec:
   description: Event-driven transit microservices (Event Hubs / Kafka)
-  sourceRepos: ["https://github.com/<org>/transit-events-platform.git"]
+  sourceRepos: ["https://github.com/ramon199298-png/transit-events-platform.git"]
   destinations:
     - { server: https://kubernetes.default.svc, namespace: transit }
   clusterResourceWhitelist:

@@ -10,10 +10,10 @@ Crea una app registration por entorno (`sp-transit-dev`, `sp-transit-prod`) y en
 
 | Subject | Uso |
 |---|---|
-| `repo:<org>/<repo>:environment:dev` | jobs con `environment: dev` |
-| `repo:<org>/<repo>:environment:production` | apply/promote a prod |
-| `repo:<org>/<repo>:environment:production-plan` | plan de prod en PRs (dale solo `Reader` + acceso al state) |
-| `repo:<org>/<repo>:pull_request` | opcional |
+| `repo:ramon199298-png/<repo>:environment:dev` | jobs con `environment: dev` |
+| `repo:ramon199298-png/<repo>:environment:production` | apply/promote a prod |
+| `repo:ramon199298-png/<repo>:environment:production-plan` | plan de prod en PRs (dale solo `Reader` + acceso al state) |
+| `repo:ramon199298-png/<repo>:pull_request` | opcional |
 
 Roles: `Contributor` + `User Access Administrator` (condicionado) en la suscripción o el RG. La identidad de prod
 necesita además `AcrPull` sobre el ACR de dev para `az acr import`.
