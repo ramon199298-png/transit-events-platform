@@ -63,7 +63,7 @@ jobs:
           cd k8s/overlays/dev && kustomize edit set image "transit-events=${{ needs.build.outputs.image }}" && cd -
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -am "deploy(dev): transit-events ${GITHUB_SHA::12}" && git pull --rebase && git push
+          git commit -am "deploy(dev): transit-events ${GITHUB_SHA::12}" && git pull --rebase --autostash && git push
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -113,7 +113,7 @@ jobs:
       - uses: imranismail/setup-kustomize@v2
       - name: GitOps - bump prod image
         run: |
-          git pull --rebase
+          git pull --rebase --autostash
           cd k8s/overlays/prod && kustomize edit set image "transit-events=${{ steps.promote.outputs.image }}" && cd -
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

@@ -168,10 +168,14 @@ class ResilientConsumer:
     def run(self, stop: threading.Event) -> None:
         self.consumer.subscribe(self.topics, on_assign=self._log_assign, on_revoke=self._log_revoke)
         log.info("consumer %s subscribed to %s", self.group_id, self.topics)
+        next_stats = time.monotonic() + 60
         try:
             while not stop.is_set():
                 msg = self.consumer.poll(1.0)
                 self.last_poll = time.monotonic()
+                if self.last_poll >= next_stats:
+                    log.info("stats group=%s %s", self.group_id, self.stats)
+                    next_stats = self.last_poll + 60
                 if msg is None:
                     continue
                 self.process(msg, stop)

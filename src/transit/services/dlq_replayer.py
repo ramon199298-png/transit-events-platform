@@ -36,20 +36,34 @@ def main() -> int:
     dry_run = os.environ.get("DRY_RUN", "true").lower() == "true"
     only_error = os.environ.get("FILTER_ERROR_TYPE")
     max_messages = int(os.environ.get("MAX_MESSAGES", "10000"))
-    idle_exit_s = float(os.environ.get("IDLE_EXIT_SECONDS", "15"))
+    idle_exit_s = float(os.environ.get("IDLE_EXIT_SECONDS", "30"))
 
     group = topics.consumer_group("dlq-replayer", service) if not dry_run else f"dlq-inspector-{int(time.time())}"
     cfg = consumer_config(settings, group)
     cfg.update({"enable.auto.commit": False, "group.instance.id": f"{group}-{settings.instance_id}"})
     consumer = Consumer(cfg)
-    consumer.subscribe([topics.dlq_topic(service)])
+    assigned = {"at": None}
+
+    def _on_assign(_c, partitions):
+        log.info("assigned %s", [(p.topic, p.partition) for p in partitions])
+        if partitions and assigned["at"] is None:
+            assigned["at"] = time.monotonic()
+
+    consumer.subscribe([topics.dlq_topic(service)], on_assign=_on_assign)
     producer = None if dry_run else EventProducer(settings, client_suffix="replayer")
 
     by_error: collections.Counter[str] = collections.Counter()
     replayed = skipped = 0
-    last_msg = time.monotonic()
+    last_msg = None
+    started = time.monotonic()
     try:
-        while replayed + skipped < max_messages and time.monotonic() - last_msg < idle_exit_s:
+        while replayed + skipped < max_messages:
+            # idle clock starts at the first assignment (or last message), never during the group join
+            ref = last_msg or assigned["at"]
+            if ref is not None and time.monotonic() - ref > idle_exit_s:
+                break
+            if ref is None and time.monotonic() - started > 120:
+                raise RuntimeError("no partitions assigned within 120s (check RBAC / connectivity)")
             msg = consumer.poll(1.0)
             if msg is None or msg.error():
                 continue

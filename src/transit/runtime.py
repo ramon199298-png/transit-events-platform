@@ -39,6 +39,8 @@ def setup_observability(settings: Settings) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter(settings.service_name))
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), handlers=[handler], force=True)
+    # azure-identity / azure-core log every token request and HTTP call at INFO: keep only warnings
+    logging.getLogger("azure").setLevel(os.environ.get("AZURE_LOG_LEVEL", "WARNING"))
     if os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
         try:
             from azure.monitor.opentelemetry import configure_azure_monitor

@@ -95,7 +95,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add k8s/overlays/dev
-          git diff --cached --quiet || { git commit -m "gitops(dev): platform values from terraform ${GITHUB_SHA::7}"; git pull --rebase && git push; }
+          git diff --cached --quiet || { git commit -m "gitops(dev): platform values from terraform ${GITHUB_SHA::7}"; git pull --rebase --autostash && git push; }
 
   apply-prod:
     # prod is OFF unless the repo variable PROD_ENABLED=true (free plan + private repo = no approval gate)
@@ -119,7 +119,7 @@ jobs:
       - run: terraform -chdir=$TF_DIR apply -input=false tfplan
       - uses: imranismail/setup-kustomize@v2
       - run: |
-          git pull --rebase
+          git pull --rebase --autostash
           scripts/render-gitops-env.sh prod
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
