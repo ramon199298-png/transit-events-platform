@@ -25,9 +25,11 @@ resource "azurerm_kubernetes_cluster" "this" {
     vm_size                      = var.aks.system_vm_size
     vnet_subnet_id               = azurerm_subnet.aks.id
     auto_scaling_enabled         = true
-    min_count                    = 1
-    max_count                    = 3
-    only_critical_addons_enabled = true
+    min_count                    = var.aks.single_node_pool ? var.aks.apps_min_nodes : 1
+    max_count                    = var.aks.single_node_pool ? var.aks.apps_max_nodes : 3
+    only_critical_addons_enabled = !var.aks.single_node_pool
+    node_labels                  = var.aks.single_node_pool ? { workload = "transit" } : null
+    os_disk_size_gb              = var.aks.os_disk_size_gb
     zones                        = var.environment == "prod" ? ["1", "2", "3"] : null
     temporary_name_for_rotation  = "systemtmp"
     upgrade_settings {
@@ -64,6 +66,7 @@ resource "azurerm_kubernetes_cluster" "this" {
 }
 
 resource "azurerm_kubernetes_cluster_node_pool" "apps" {
+  count                 = var.aks.single_node_pool ? 0 : 1
   name                  = "apps"
   kubernetes_cluster_id = azurerm_kubernetes_cluster.this.id
   vm_size               = var.aks.apps_vm_size
@@ -75,6 +78,15 @@ resource "azurerm_kubernetes_cluster_node_pool" "apps" {
   mode                  = "User"
   node_labels           = { workload = "transit" }
   tags                  = local.tags
+}
+
+# kubectl access with Entra ID: the pipeline identity (rollout checks, smoke tests, DLQ jobs)
+# plus any user listed in cluster_admin_object_ids.
+resource "azurerm_role_assignment" "aks_cluster_admin" {
+  for_each             = toset(concat([data.azurerm_client_config.current.object_id], var.cluster_admin_object_ids))
+  scope                = azurerm_kubernetes_cluster.this.id
+  role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
+  principal_id         = each.value
 }
 
 resource "azurerm_role_assignment" "aks_acr_pull" {

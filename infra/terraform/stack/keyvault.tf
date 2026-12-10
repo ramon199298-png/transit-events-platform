@@ -26,6 +26,7 @@ resource "azurerm_role_assignment" "kv_pipeline_officer" {
 }
 
 resource "azurerm_private_endpoint" "kv" {
+  count               = var.private_endpoints_enabled ? 1 : 0
   name                = "pe-kv-${local.name}"
   resource_group_name = azurerm_resource_group.this.name
   location            = var.location

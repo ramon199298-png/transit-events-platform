@@ -19,7 +19,7 @@ configMapGenerator:
       - KAFKA_COMPRESSION=none          # Standard tier
       - RETRY_DELAYS_SECONDS=5,30,120
       - MAX_RETRY_ATTEMPTS=3
-      - LOG_LEVEL=DEBUG
+      - LOG_LEVEL=INFO
 images:
   - name: transit-events
     newName: acrtransitdevxxxx.azurecr.io/transit-events

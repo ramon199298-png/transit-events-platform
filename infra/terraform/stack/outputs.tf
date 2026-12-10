@@ -31,7 +31,7 @@ output "key_vault_uri" {
 }
 
 output "function_app_name" {
-  value = azurerm_linux_function_app.dlq_monitor.name
+  value = var.dlq_function_enabled ? azurerm_linux_function_app.dlq_monitor[0].name : ""
 }
 
 # Consumed by scripts/render-gitops-env.sh to annotate Kubernetes ServiceAccounts.

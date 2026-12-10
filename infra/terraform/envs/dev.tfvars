@@ -1,27 +1,42 @@
+# ---------------------------------------------------------------------------------------------
+# dev = "lab" profile tuned for the Azure free account ($200 credit, 30 days).
+# Rough cost: ~US$4-6/day with everything running (1 AKS node + Event Hubs Standard 1 TU).
+# What is switched off vs prod: Capture, Private Endpoints, DLQ Function, Grafana, 2nd node pool,
+# auto-inflate. Turn any of them on to demo it, then off again.
+# ---------------------------------------------------------------------------------------------
 environment = "dev"
-location    = "mexicocentral"
+location    = "mexicocentral" # if the free subscription can't use it: "eastus2"
 
-# Standard: Kafka endpoint, Capture, schema registry. Partitions are immutable here.
+# Standard: cheapest tier with the Kafka endpoint (Basic has no Kafka). Partitions are immutable.
 eventhubs_sku                 = "Standard"
 eventhubs_capacity            = 1
-eventhubs_auto_inflate_max_tu = 4
-eventhubs_public_access       = true # developers and CI smoke tests connect from outside the VNet
+eventhubs_auto_inflate_max_tu = 0    # no surprise scale-up
+eventhubs_public_access       = true # no private endpoint in lab; apps still use Entra ID (no SAS)
 
 partitions = {
-  bus_location = 8
-  trip         = 4
-  ticketing    = 4
-  retry        = 2
+  bus_location = 4
+  trip         = 2
+  ticketing    = 2
+  retry        = 1
   dlq          = 1
 }
 
 aks = {
-  sku_tier        = "Free"
-  system_vm_size  = "Standard_D2s_v5"
-  apps_vm_size    = "Standard_D2s_v5"
-  apps_min_nodes  = 1
-  apps_max_nodes  = 3
-  admin_group_ids = [] # Entra ID group object ids with cluster-admin
+  sku_tier         = "Free" # free control plane
+  system_vm_size   = "Standard_D2s_v5"
+  apps_vm_size     = "Standard_D2s_v5"
+  apps_min_nodes   = 1
+  apps_max_nodes   = 1
+  admin_group_ids  = []
+  single_node_pool = true # one node runs system + app pods
+  os_disk_size_gb  = 64
 }
 
-acr_sku = "Standard"
+acr_sku                   = "Standard" # 1 Standard registry is free for 12 months on the free account
+capture_enabled           = false
+private_endpoints_enabled = false
+dlq_function_enabled      = false
+managed_grafana_enabled   = false
+
+# Your own Entra ID object id, for kubectl/k9s from your Mac (filled by scripts/bootstrap-azure.sh)
+cluster_admin_object_ids = []

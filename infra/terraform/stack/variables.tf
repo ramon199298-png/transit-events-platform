@@ -75,7 +75,34 @@ variable "aks" {
     apps_min_nodes     = number
     apps_max_nodes     = number
     admin_group_ids    = list(string)
+    single_node_pool   = optional(bool, false) # lab: one pool runs system + app pods
+    os_disk_size_gb    = optional(number)
   })
+}
+
+# ---------- cost profile (free-credit "lab" vs full) ----------
+variable "capture_enabled" {
+  type        = bool
+  description = "Event Hubs Capture of bus.location.v1 to ADLS (billed per TU on Standard)."
+  default     = true
+}
+
+variable "private_endpoints_enabled" {
+  type        = bool
+  description = "Private Link for Event Hubs and Key Vault (billed per endpoint-hour)."
+  default     = true
+}
+
+variable "dlq_function_enabled" {
+  type        = bool
+  description = "Azure Function (B1 plan) that alerts on dead-lettered events."
+  default     = true
+}
+
+variable "cluster_admin_object_ids" {
+  type        = list(string)
+  description = "Entra ID object ids (users) that get AKS RBAC Cluster Admin, for kubectl from a laptop."
+  default     = []
 }
 
 variable "acr_sku" {

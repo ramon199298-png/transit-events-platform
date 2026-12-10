@@ -15,7 +15,7 @@ locals {
     "bus.location.v1" = {
       partitions           = var.partitions.bus_location
       retention_days       = 1
-      capture_enabled      = true                 # raw GPS archived to ADLS (Avro) for analytics/ML
+      capture_enabled      = var.capture_enabled  # raw GPS archived to ADLS (Avro) for analytics/ML
       amqp_consumer_groups = ["stream-analytics"] # non-Kafka reader example
     }
     "trip.events.v1" = {
@@ -63,10 +63,10 @@ module "eventhubs" {
   capture_container_name            = azurerm_storage_container.capture.name
   log_analytics_workspace_id        = azurerm_log_analytics_workspace.this.id
 
-  private_endpoint = {
+  private_endpoint = var.private_endpoints_enabled ? {
     subnet_id           = azurerm_subnet.private_endpoints.id
     private_dns_zone_id = azurerm_private_dns_zone.this["servicebus"].id
-  }
+  } : null
 
   tags = local.tags
 }

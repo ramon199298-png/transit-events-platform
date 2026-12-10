@@ -28,6 +28,7 @@ resource "azurerm_log_analytics_workspace" "this" {
   location            = var.location
   sku                 = "PerGB2018"
   retention_in_days   = var.environment == "prod" ? 90 : 30
+  daily_quota_gb      = var.environment == "prod" ? -1 : 0.5 # dev/lab: hard cap on ingestion cost
   tags                = local.tags
 }
 

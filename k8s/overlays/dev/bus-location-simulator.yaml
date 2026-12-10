@@ -33,7 +33,7 @@ spec:
           env:
             - { name: SERVICE_NAME, value: bus-location-simulator }
             - { name: CONTAINER_APP_REPLICA_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
-            - { name: SIM_BUSES, value: "20" }
+            - { name: SIM_BUSES, value: "4" }
           resources:
             requests: { cpu: 100m, memory: 192Mi }
             limits: { memory: 384Mi }

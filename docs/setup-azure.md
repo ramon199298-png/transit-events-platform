@@ -1,5 +1,19 @@
 # Puesta en marcha en Azure (de cero a producción)
 
+## Camino rápido con la cuenta gratuita (perfil "lab", ~US$4-6/día del crédito)
+```bash
+brew install azure-cli terraform kubectl kubelogin helm kustomize jq gh
+gh auth login                      # opcional: crea environments/variables de GitHub por ti
+az login
+scripts/bootstrap-azure.sh         # OIDC para GitHub, tfstate (Bicep), backend, environments
+scripts/deploy-dev.sh              # terraform apply + imagen a ACR + ArgoCD en AKS
+git add -A && git commit -m "gitops(dev): first deploy" && git push   # ArgoCD sincroniza
+```
+Apagar para no gastar crédito: `terraform -chdir=infra/terraform/stack destroy -var-file=../envs/dev.tfvars`.
+Si `mexicocentral` no está disponible para tu suscripción: `LOCATION=eastus2 scripts/bootstrap-azure.sh`.
+
+Los pasos siguientes explican lo mismo en detalle (y prod).
+
 ## 0. Requisitos
 Azure CLI, Terraform ≥ 1.9, kubectl + kubelogin, kustomize, jq y una suscripción con permisos de
 `Owner` (o `Contributor` + `User Access Administrator`, porque el stack crea role assignments).
