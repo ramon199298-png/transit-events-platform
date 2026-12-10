@@ -47,9 +47,9 @@ resource "azurerm_eventhub_namespace" "this" {
 resource "azurerm_eventhub" "this" {
   for_each = var.event_hubs
 
-  name            = each.key
-  namespace_id    = azurerm_eventhub_namespace.this.id
-  partition_count = each.value.partitions # immutable on Standard: size it for peak consumer parallelism
+  name              = each.key
+  namespace_id      = azurerm_eventhub_namespace.this.id
+  partition_count   = each.value.partitions # immutable on Standard: size it for peak consumer parallelism
   message_retention = each.value.retention_days
 
   dynamic "capture_description" {

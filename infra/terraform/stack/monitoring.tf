@@ -86,14 +86,14 @@ resource "azurerm_monitor_metric_alert" "server_errors" {
 
 # Retry storm detector on the services' own logs (ContainerLogV2, written by Container Insights).
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "retry_storm" {
-  name                 = "alert-${local.name}-retry-storm"
-  resource_group_name  = azurerm_resource_group.this.name
-  location             = var.location
-  scopes               = [azurerm_log_analytics_workspace.this.id]
-  severity             = 2
-  evaluation_frequency = "PT5M"
-  window_duration      = "PT15M"
-  description          = "More than 100 events routed to a retry topic in 15 min: downstream dependency likely degraded."
+  name                  = "alert-${local.name}-retry-storm"
+  resource_group_name   = azurerm_resource_group.this.name
+  location              = var.location
+  scopes                = [azurerm_log_analytics_workspace.this.id]
+  severity              = 2
+  evaluation_frequency  = "PT5M"
+  window_duration       = "PT15M"
+  description           = "More than 100 events routed to a retry topic in 15 min: downstream dependency likely degraded."
   skip_query_validation = true # ContainerLogV2 appears only after Container Insights sends the first logs
 
   criteria {

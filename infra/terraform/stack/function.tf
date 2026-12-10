@@ -75,15 +75,15 @@ resource "azurerm_linux_function_app" "dlq_monitor" {
   }
 
   app_settings = {
-    AzureWebJobsStorage__accountName             = azurerm_storage_account.func[0].name
-    AzureWebJobsStorage__credential              = "managedidentity"
-    AzureWebJobsStorage__clientId                = azurerm_user_assigned_identity.func[0].client_id
+    AzureWebJobsStorage__accountName            = azurerm_storage_account.func[0].name
+    AzureWebJobsStorage__credential             = "managedidentity"
+    AzureWebJobsStorage__clientId               = azurerm_user_assigned_identity.func[0].client_id
     EventHubConnection__fullyQualifiedNamespace = module.eventhubs.fqdn
-    EventHubConnection__credential               = "managedidentity"
-    EventHubConnection__clientId                 = azurerm_user_assigned_identity.func[0].client_id
-    APPLICATIONINSIGHTS_AUTHENTICATION_STRING    = "ClientId=${azurerm_user_assigned_identity.func[0].client_id};Authorization=AAD"
-    ENVIRONMENT                                  = var.environment
-    TEAMS_WEBHOOK_URL                            = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.this.name};SecretName=teams-webhook-url)"
+    EventHubConnection__credential              = "managedidentity"
+    EventHubConnection__clientId                = azurerm_user_assigned_identity.func[0].client_id
+    APPLICATIONINSIGHTS_AUTHENTICATION_STRING   = "ClientId=${azurerm_user_assigned_identity.func[0].client_id};Authorization=AAD"
+    ENVIRONMENT                                 = var.environment
+    TEAMS_WEBHOOK_URL                           = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.this.name};SecretName=teams-webhook-url)"
   }
 
   key_vault_reference_identity_id = azurerm_user_assigned_identity.func[0].id

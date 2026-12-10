@@ -22,7 +22,7 @@ partitions = {
 }
 
 aks = {
-  sku_tier         = "Free" # free control plane
+  sku_tier = "Free" # free control plane
   # 4 vCPU: AKS system add-ons (CNI, Calico, metrics-server, KEDA, monitoring, CSI) need ~2 vCPU
   # of requests on their own; a 2 vCPU node failed with ControlPlaneAddOnsNotReady.
   system_vm_size   = "Standard_D4s_v5"
