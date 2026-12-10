@@ -18,7 +18,8 @@ jobs:
     strategy:
       max-parallel: 1
       matrix:
-        env: [dev, production]
+        # prod is OFF unless the repo variable PROD_ENABLED=true (free plan + private repo = no approval gate)
+        env: ${{ fromJSON(vars.PROD_ENABLED == 'true' && '["dev","production"]' || '["dev"]') }}
     runs-on: ubuntu-latest
     environment: ${{ github.event_name == 'pull_request' && 'dev' || matrix.env }}
     env:

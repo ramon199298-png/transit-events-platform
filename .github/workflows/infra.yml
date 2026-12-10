@@ -32,7 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        env: [dev, prod]
+        # prod is OFF unless the repo variable PROD_ENABLED=true (free plan + private repo = no approval gate)
+        env: ${{ fromJSON(vars.PROD_ENABLED == 'true' && '["dev","prod"]' || '["dev"]') }}
     environment: ${{ matrix.env == 'prod' && 'production-plan' || 'dev' }}
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -97,6 +98,8 @@ jobs:
           git diff --cached --quiet || { git commit -m "gitops(dev): platform values from terraform ${GITHUB_SHA::7}"; git pull --rebase && git push; }
 
   apply-prod:
+    # prod is OFF unless the repo variable PROD_ENABLED=true (free plan + private repo = no approval gate)
+    if: vars.PROD_ENABLED == 'true'
     needs: apply-dev
     runs-on: ubuntu-latest
     environment: production # <- required reviewers approve here

@@ -39,4 +39,4 @@ dlq_function_enabled      = false
 managed_grafana_enabled   = false
 
 # Your own Entra ID object id, for kubectl/k9s from your Mac (filled by scripts/bootstrap-azure.sh)
-cluster_admin_object_ids = []
+cluster_admin_object_ids = ["06f1bc1f-1d03-482b-9c62-0ba91f16c41a"]

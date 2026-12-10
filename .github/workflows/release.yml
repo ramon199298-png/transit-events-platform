@@ -88,6 +88,8 @@ jobs:
       - run: scripts/smoke-test.sh
 
   promote-prod:
+    # prod is OFF unless the repo variable PROD_ENABLED=true (free plan + private repo = no approval gate)
+    if: vars.PROD_ENABLED == 'true'
     needs: [build, deploy-dev]
     runs-on: ubuntu-latest
     environment: production # required reviewers + wait timer configured on the environment
