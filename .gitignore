@@ -12,3 +12,4 @@ tfplan
 plan.txt
 .terraform.lock.hcl.bak
 local.settings.json
+.venv*/

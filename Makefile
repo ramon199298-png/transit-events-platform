@@ -1,5 +1,8 @@
 .PHONY: install test lint up down integration dlq-inspect tf-validate bicep k8s
-install:      ; pip install -e ".[dev]"
+install:
+	@python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ requerido (tienes %s). brew install python@3.12 y recrea el venv con python3.12" % sys.version.split()[0])'
+	python -m pip install --upgrade pip
+	python -m pip install -e ".[dev]"
 lint:         ; ruff check src tests && ruff format --check src tests
 test:         ; pytest
 up:           ; docker compose -f local/docker-compose.yml up --build -d
