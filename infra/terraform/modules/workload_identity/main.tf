@@ -40,7 +40,9 @@ resource "azurerm_federated_identity_credential" "this" {
 }
 
 resource "azurerm_role_assignment" "this" {
-  for_each = { for ra in var.role_assignments : "${ra.role}|${ra.scope}" => ra }
+  # Keys must be known at plan time: scopes are resource ids created in the same apply,
+  # so key by position (static) and keep the id only in the value.
+  for_each = { for i, ra in var.role_assignments : tostring(i) => ra }
 
   scope                = each.value.scope
   role_definition_name = each.value.role
