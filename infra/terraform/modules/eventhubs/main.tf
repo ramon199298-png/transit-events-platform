@@ -27,18 +27,15 @@ resource "azurerm_eventhub_namespace" "this" {
   public_network_access_enabled = var.public_network_access_enabled
   minimum_tls_version           = "1.2"
 
-  network_rulesets {
+  # network_rulesets is an "attribute as block" in azurerm v4: set it as a list of objects
+  # (a dynamic block inside it is not supported).
+  network_rulesets = [{
     default_action                 = var.public_network_access_enabled && length(var.allowed_ip_ranges) == 0 ? "Allow" : "Deny"
+    public_network_access_enabled  = var.public_network_access_enabled
     trusted_service_access_enabled = true # lets Capture / Functions / Stream Analytics through the firewall
-
-    dynamic "ip_rule" {
-      for_each = var.allowed_ip_ranges
-      content {
-        ip_mask = ip_rule.value
-        action  = "Allow"
-      }
-    }
-  }
+    virtual_network_rule           = []
+    ip_rule                        = [for cidr in var.allowed_ip_ranges : { ip_mask = cidr, action = "Allow" }]
+  }]
 
   identity {
     type = "SystemAssigned"
