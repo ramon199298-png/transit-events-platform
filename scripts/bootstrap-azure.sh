@@ -37,17 +37,29 @@ fi
 az ad sp show --id "$APP_ID" >/dev/null 2>&1 || az ad sp create --id "$APP_ID" >/dev/null
 SP_OID=$(az ad sp show --id "$APP_ID" --query id -o tsv)
 
-for env in dev production-plan production; do
-  name="github-${env}"
-  if ! az ad app federated-credential list --id "$APP_ID" --query "[?name=='$name'] | [0].name" -o tsv | grep -q .; then
-    az ad app federated-credential create --id "$APP_ID" --parameters "{
-      \"name\": \"$name\",
-      \"issuer\": \"https://token.actions.githubusercontent.com\",
-      \"subject\": \"repo:${REPO}:environment:${env}\",
-      \"audiences\": [\"api://AzureADTokenExchange\"]
-    }" >/dev/null
-    echo "  federated credential: repo:${REPO}:environment:${env}"
-  fi
+# GitHub may present the OIDC subject in the classic form (repo:owner/name:...) or in the newer
+# immutable-ID form (repo:owner@<ownerId>/name@<repoId>:...). Register both so either works.
+PREFIXES="repo:${REPO}"
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  OWNER_ID=$(gh api "repos/$REPO" --jq .owner.id)
+  REPO_ID=$(gh api "repos/$REPO" --jq .id)
+  PREFIXES="$PREFIXES repo:${REPO%/*}@${OWNER_ID}/${REPO#*/}@${REPO_ID}"
+fi
+i=0
+for prefix in $PREFIXES; do
+  for env in dev production-plan production; do
+    if [ "$i" = 0 ]; then name="github-${env}"; else name="github-${env}-ids"; fi
+    if ! az ad app federated-credential list --id "$APP_ID" --query "[?name=='$name'] | [0].name" -o tsv | grep -q .; then
+      az ad app federated-credential create --id "$APP_ID" --parameters "{
+        \"name\": \"$name\",
+        \"issuer\": \"https://token.actions.githubusercontent.com\",
+        \"subject\": \"${prefix}:environment:${env}\",
+        \"audiences\": [\"api://AzureADTokenExchange\"]
+      }" >/dev/null
+      echo "  federated credential: ${prefix}:environment:${env}"
+    fi
+  done
+  i=$((i+1))
 done
 
 # Lab shortcut: Owner on the subscription (Terraform creates role assignments, so Contributor is not
