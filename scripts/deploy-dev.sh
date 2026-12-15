@@ -36,7 +36,10 @@ say "Building linux/amd64 image locally and pushing to ACR (AKS nodes are x86; y
 TAG="dev-$(git rev-parse --short=12 HEAD)"
 IMAGE="$(out acr_login_server)/transit-events:$TAG"
 az acr login -n "$ACR"
-docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
+docker buildx build --platform linux/amd64 -t "$IMAGE" --push . || {
+  say "buildx failed - falling back to the classic builder"
+  DOCKER_BUILDKIT=0 docker build --platform linux/amd64 -t "$IMAGE" . && docker push "$IMAGE"
+}
 ( cd k8s/overlays/dev && kustomize edit set image "transit-events=$IMAGE" )
 
 say "kubectl credentials (Entra ID)"

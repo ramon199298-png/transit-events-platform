@@ -25,8 +25,8 @@ configMapGenerator:
   name: transit-config
 images:
 - name: transit-events
-  newName: acrtransitdevehfz.azurecr.io/transit-events
-  newTag: 376245c05355
+  newName: acrtransitdevf7np.azurecr.io/transit-events
+  newTag: dev-7b5404463105
 replacements:
 - source:
     fieldPath: data.BUS_LOCATION_SIMULATOR_CLIENT_ID
