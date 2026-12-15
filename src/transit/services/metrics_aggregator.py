@@ -60,8 +60,13 @@ class OTelSink:
         meter = metrics.get_meter("transit.metrics")
         self._counters = {
             n: meter.create_counter(n)
-            for n in ("transit.trip.stop_arrivals", "transit.trips.completed", "transit.tickets",
-                      "transit.revenue_mxn", "transit.bus.positions")
+            for n in (
+                "transit.trip.stop_arrivals",
+                "transit.trips.completed",
+                "transit.tickets",
+                "transit.revenue_mxn",
+                "transit.bus.positions",
+            )
         }
         self._histograms = {"transit.trip.delay_seconds": meter.create_histogram("transit.trip.delay_seconds", unit="s")}
 

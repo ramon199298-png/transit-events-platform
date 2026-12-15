@@ -25,18 +25,27 @@ class RecordingSink:
 
 
 def _trip(status, delay=0, route="R1"):
-    return make_event("/t", f"transit.trip.{status}", TripEvent(
-        trip_id="T1", bus_id="BUS-001", route_id=route, status=status, stop_sequence=1, delay_seconds=delay))
+    return make_event(
+        "/t",
+        f"transit.trip.{status}",
+        TripEvent(trip_id="T1", bus_id="BUS-001", route_id=route, status=status, stop_sequence=1, delay_seconds=delay),
+    )
 
 
 def _ticket(status, fare=10.0):
-    return make_event("/t", f"transit.ticket.{status}", TicketEvent(
-        ticket_id="K1", trip_id="T1", passenger_id="P1", status=status, fare_mxn=fare))
+    return make_event(
+        "/t",
+        f"transit.ticket.{status}",
+        TicketEvent(ticket_id="K1", trip_id="T1", passenger_id="P1", status=status, fare_mxn=fare),
+    )
 
 
 def _loc(bus="BUS-001", route="R1"):
-    return make_event("/t", "transit.bus.location", BusLocation(
-        bus_id=bus, route_id=route, trip_id="T1", lat=19.4, lon=-99.1, speed_kmh=30, heading=0))
+    return make_event(
+        "/t",
+        "transit.bus.location",
+        BusLocation(bus_id=bus, route_id=route, trip_id="T1", lat=19.4, lon=-99.1, speed_kmh=30, heading=0),
+    )
 
 
 def test_window_summary_per_route_on_time_and_revenue():
@@ -74,8 +83,9 @@ def test_bus_silence_gauge_and_forgetting():
 
 def test_invalid_payload_is_counted_not_raised():
     agg = MetricsAggregator()
-    bad = make_event("/t", "transit.trip.stop_arrived", TripEvent(
-        trip_id="T", bus_id="B", route_id="R1", status="stop_arrived"))
+    bad = make_event(
+        "/t", "transit.trip.stop_arrived", TripEvent(trip_id="T", bus_id="B", route_id="R1", status="stop_arrived")
+    )
     bad.data["delay_seconds"] = "not-a-number"
     agg.handle(bad, CTX)
     assert agg.invalid == 1
