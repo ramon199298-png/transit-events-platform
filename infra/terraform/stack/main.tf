@@ -32,6 +32,13 @@ resource "azurerm_log_analytics_workspace" "this" {
   tags                = local.tags
 }
 
+# A brand-new workspace is not visible to the Scheduled Query Rules API for a minute or two
+# ("The workspace could not be found"). Log alerts depend on this pause instead of the workspace.
+resource "time_sleep" "log_analytics_ready" {
+  create_duration = "120s"
+  depends_on      = [azurerm_log_analytics_workspace.this, azurerm_application_insights.this]
+}
+
 resource "azurerm_application_insights" "this" {
   name                = "appi-${local.name}"
   resource_group_name = azurerm_resource_group.this.name

@@ -32,6 +32,13 @@ locals {
       local.send_to["notification-service.dlq"],
     ]
 
+    # Analytics: read-only fan-out of the three business topics (own consumer group, no retry/DLQ).
+    "metrics-aggregator" = [
+      local.receive_from["bus.location.v1"],
+      local.receive_from["trip.events.v1"],
+      local.receive_from["ticketing.events.v1"],
+    ]
+
     # Operational job: drains a DLQ and re-injects into that service's retry topic.
     "dlq-replayer" = concat(
       [for svc in local.consuming_services : local.receive_from["${svc}.dlq"]],

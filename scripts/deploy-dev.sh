@@ -15,7 +15,15 @@ export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 
 say "Terraform apply (dev / lab profile) - ~10-15 min, AKS is the slow part"
 $TF init -input=false -reconfigure -backend-config=../envs/dev.backend.hcl
-$TF apply -input=false -var-file=../envs/dev.tfvars
+# Retry: a few Azure APIs are eventually consistent right after creation (e.g. log alerts on a
+# brand-new Log Analytics workspace). Terraform resumes from state, so a re-apply is safe.
+# Every attempt still shows the plan and asks for "yes" (Ctrl+C to abort).
+for attempt in 1 2 3; do
+  $TF apply -input=false -var-file=../envs/dev.tfvars && break
+  [ "$attempt" = 3 ] && { echo "terraform apply failed 3 times"; exit 1; }
+  say "terraform apply failed (attempt $attempt/3) - retrying in 60s (Ctrl+C to stop)"
+  sleep 60
+done
 
 out() { $TF output -raw "$1"; }
 RG=$(out resource_group); AKS=$(out aks_name); ACR=$(out acr_name)
@@ -34,6 +42,12 @@ docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
 say "kubectl credentials (Entra ID)"
 az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
 kubelogin convert-kubeconfig -l azurecli
+
+say "App Insights connection string -> Secret 'appinsights' (OpenTelemetry metrics/logs; kept out of git)"
+kubectl create namespace transit --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n transit create secret generic appinsights \
+  --from-literal=connection-string="$($TF output -raw app_insights_connection_string)" \
+  --dry-run=client -o yaml | kubectl apply -f -
 
 say "KEDA add-on: pick up its federated identity (reads the lag SAS from Key Vault)"
 kubectl -n kube-system rollout restart deploy/keda-operator || true
@@ -71,6 +85,9 @@ Then watch it sync:
   kubectl -n argocd port-forward svc/argocd-server 8080:80
   open http://localhost:8080   user: admin
   password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+
+Business metrics dashboard (Azure Workbook, data after ~5 min of traffic):
+  $($TF output -raw operations_workbook_url)
 
 To stop paying (credit), when you finish a session:
   terraform -chdir=infra/terraform/stack destroy -var-file=../envs/dev.tfvars

@@ -12,6 +12,7 @@ SERVICES = {
     "ticketing-service": "transit.services.ticketing_service",
     "notification-service": "transit.services.notification_service",
     "dlq-replayer": "transit.services.dlq_replayer",
+    "metrics-aggregator": "transit.services.metrics_aggregator",
 }
 
 

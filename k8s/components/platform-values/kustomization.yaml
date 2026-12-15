@@ -11,6 +11,8 @@ replacements:
     targets: [{ select: { kind: ServiceAccount, name: notification-service }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
   - source: { kind: ConfigMap, name: platform-values, fieldPath: data.DLQ_REPLAYER_CLIENT_ID }
     targets: [{ select: { kind: ServiceAccount, name: dlq-replayer }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
+  - source: { kind: ConfigMap, name: platform-values, fieldPath: data.METRICS_AGGREGATOR_CLIENT_ID }
+    targets: [{ select: { kind: ServiceAccount, name: metrics-aggregator }, fieldPaths: ["metadata.annotations.[azure.workload.identity/client-id]"] }]
   - source: { kind: ConfigMap, name: platform-values, fieldPath: data.KEY_VAULT_URI }
     targets: [{ select: { kind: TriggerAuthentication }, fieldPaths: [spec.azureKeyVault.vaultUri] }]
   - source: { kind: ConfigMap, name: platform-values, fieldPath: data.KEDA_CLIENT_ID }

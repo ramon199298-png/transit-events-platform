@@ -17,6 +17,10 @@ dead-letter topics. La infraestructura está en **Terraform + Bicep/ARM** y el d
                                                                                  ▼
                                                notification-service.dlq ──► Azure Function (alerta Teams + KQL)
                                                                          └─► dlq-replayer (Job K8s) ─► .retry
+
+ bus.location + trip.events + ticketing.events ──► metrics-aggregator (consumer group propio, ventanas de 1 min)
+                                                     └─► OpenTelemetry ─► App Insights ─► Workbook "Transit operations"
+                                                                                        └─► alertas: retraso > 15 min, bus sin GPS > 5 min
 ```
 
 ## Qué demuestra (mapeado a tu experiencia)
@@ -36,6 +40,16 @@ dead-letter topics. La infraestructura está en **Terraform + Bicep/ARM** y el d
 | Python/Bash + Azure Functions | `functions/dlq_monitor`, `scripts/*.sh` |
 | Key Vault, Managed Identities, Private Endpoints | `stack/keyvault.tf`, `stack/identities.tf` (Workload Identity), `stack/network.tf` |
 | Azure Monitor, Log Analytics (KQL), App Insights, Grafana, alertas | `stack/monitoring.tf`, `docs/kql-queries.md`, `docs/grafana/` |
+
+## Métricas de negocio y application logs
+
+- **`metrics-aggregator`** (`src/transit/services/metrics_aggregator.py`): consumer group propio sobre los 3 topics
+  de negocio (fan-out, solo permisos de *receive*). Calcula retraso por ruta, % de puntualidad, boletos/min,
+  ingresos y segundos sin GPS por autobús, y los exporta con OpenTelemetry a Application Insights.
+- **Workbook "Transit operations"** + alertas `route-delay` y `bus-silent`: `infra/terraform/stack/metrics.tf`.
+- **Application logs**: JSON en stdout → Container Insights (`ContainerLogV2`) y, con el Secret `appinsights`,
+  OpenTelemetry → App Insights `traces`. Consultas en [`docs/kql-queries.md`](docs/kql-queries.md).
+- Sin servicios de pago nuevos: reutiliza App Insights y Log Analytics (con tope diario de ingesta en dev).
 
 ## Arranque rápido (local, sin Azure)
 

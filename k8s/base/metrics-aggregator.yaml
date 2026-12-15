@@ -1,0 +1,46 @@
+# Business metrics (delay per route, on-time %, tickets, revenue, silent buses) -> App Insights.
+# Its own consumer group, so it reads every event without touching the business services.
+# Single replica on purpose: the 1-minute windows and the bus-silence gauge are in-memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-aggregator
+  labels: { app: metrics-aggregator, part-of: transit }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector: { matchLabels: { app: metrics-aggregator } }
+  strategy: { type: Recreate }   # never two windows/gauges for the same buses at once
+  template:
+    metadata:
+      labels:
+        app: metrics-aggregator
+        part-of: transit
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: metrics-aggregator
+      terminationGracePeriodSeconds: 30
+      nodeSelector: { workload: transit }
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: transit-events
+          envFrom: [{ configMapRef: { name: transit-config } }]
+          env:
+            - { name: SERVICE_NAME, value: metrics-aggregator }
+            - { name: CONTAINER_APP_REPLICA_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: ON_TIME_THRESHOLD_SECONDS, value: "120" }
+            - { name: METRICS_WINDOW_SECONDS, value: "60" }
+            - name: APPLICATIONINSIGHTS_CONNECTION_STRING   # Secret created by scripts/deploy-dev.sh (not in git)
+              valueFrom: { secretKeyRef: { name: appinsights, key: connection-string, optional: true } }
+            - { name: OTEL_SERVICE_NAME, value: metrics-aggregator }
+          ports:
+            - { name: health, containerPort: 8080 }
+          readinessProbe: { httpGet: { path: /, port: health }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /, port: health }, initialDelaySeconds: 30, periodSeconds: 20, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 50m, memory: 160Mi }
+            limits: { memory: 320Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

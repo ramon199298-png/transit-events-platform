@@ -47,3 +47,8 @@ output "app_insights_connection_string" {
   value     = azurerm_application_insights.this.connection_string
   sensitive = true
 }
+
+output "operations_workbook_url" {
+  description = "Azure portal link to the 'Transit operations' workbook (metrics-aggregator dashboard)."
+  value       = "https://portal.azure.com/#@/resource${azurerm_application_insights_workbook.operations.id}/workbook"
+}

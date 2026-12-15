@@ -95,6 +95,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "retry_storm" {
   window_duration       = "PT15M"
   description           = "More than 100 events routed to a retry topic in 15 min: downstream dependency likely degraded."
   skip_query_validation = true # ContainerLogV2 appears only after Container Insights sends the first logs
+  depends_on            = [time_sleep.log_analytics_ready]
 
   criteria {
     query                   = <<-KQL

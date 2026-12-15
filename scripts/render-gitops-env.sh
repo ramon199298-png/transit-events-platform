@@ -22,6 +22,7 @@ TICKETING_SERVICE_CLIENT_ID=$(cid ticketing-service)
 NOTIFICATION_SERVICE_CLIENT_ID=$(cid notification-service)
 DLQ_REPLAYER_CLIENT_ID=$(cid dlq-replayer)
 BUS_LOCATION_SIMULATOR_CLIENT_ID=$(cid bus-location-simulator)
+METRICS_AGGREGATOR_CLIENT_ID=$(cid metrics-aggregator)
 ENV
 
 # image registry for this environment

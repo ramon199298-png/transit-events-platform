@@ -8,7 +8,16 @@ resources:
   - ticketing-service.yaml
   - ticketing-service-svc.yaml
   - notification-service.yaml
+  - metrics-aggregator.yaml
   - pdb.yaml
   - keda.yaml
+# Application logs/traces of every service also go to App Insights (OpenTelemetry) when the
+# 'appinsights' Secret exists (created by scripts/deploy-dev.sh; optional, so pods start without it).
+patches:
+  - target: { kind: Deployment, name: "trip-service|ticketing-service|notification-service" }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: APPLICATIONINSIGHTS_CONNECTION_STRING, valueFrom: { secretKeyRef: { name: appinsights, key: connection-string, optional: true } } }
 labels:
   - pairs: { app.kubernetes.io/part-of: transit-events }
